@@ -1,14 +1,8 @@
-
-# Data retrieval
-requests
-yfinance
-
-# Data processing
 numpy
 pandas
-
-# Notebook environment
+requests
+pyarrow
+jupyter
 ipykernel
-
-# Progress tracking
 tqdm
+python-dotenv

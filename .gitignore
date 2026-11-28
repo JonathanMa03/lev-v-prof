@@ -51,6 +51,9 @@ __pycache__/
 # Ignore generated datasets
 data/raw/*
 data/processed/*
+data/interim/*
+data/metadata/*
+
 
 # Preserve placeholders after directory rules
 !data/raw/.gitkeep
@@ -75,6 +78,8 @@ data/processed/*
 *.temp
 .DS_Store
 Thumbs.db
+code/notebooks/*.pdf
+code/notebooks/*.html
 
 # ==========================================
 # Editor settings
@@ -83,3 +88,5 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+lev-v-prof.Rproj
