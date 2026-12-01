@@ -1,8 +1,4 @@
-
-# ==========================================
 # Python
-# ==========================================
-
 .venv/
 venv/
 __pycache__/
@@ -11,17 +7,9 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-
-# ==========================================
-# Jupyter
-# ==========================================
-
 .ipynb_checkpoints/
 
-# ==========================================
-# R / RStudio
-# ==========================================
-
+# R and Quarto
 .Rhistory
 .RData
 .Ruserdata
@@ -29,64 +17,37 @@ __pycache__/
 .Renviron
 .Renviron.*
 !.Renviron.example
-
-# ==========================================
-# Quarto / R Markdown
-# ==========================================
-
+*.Rproj
 .quarto/
 *_cache/
 *_files/
 *.knit.md
 *.utf8.md
 
-# ==========================================
-# Data
-# ==========================================
+# Reproducible data and results
+/data/raw/*
+/data/processed/*
+/data/interim/
+/data/metadata/
+/results/
+!/data/raw/.gitkeep
+!/data/processed/.gitkeep
 
-# Keep directory placeholders
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-
-# Ignore generated datasets
-data/raw/*
-data/processed/*
-data/interim/*
-data/metadata/*
-
-
-# Preserve placeholders after directory rules
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-
-# ==========================================
-# Credentials and environment variables
-# ==========================================
-
+# Local configuration and temporary files
 .env
 .env.*
 !.env.example
 *.pem
 *.key
-
-# ==========================================
-# Logs and temporary files
-# ==========================================
-
 *.log
 *.tmp
 *.temp
 .DS_Store
 Thumbs.db
-code/notebooks/*.pdf
-code/notebooks/*.html
-
-# ==========================================
-# Editor settings
-# ==========================================
-
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
 
-lev-v-prof.Rproj
+# Rendered analysis notebooks
+/code/notebooks/*.html
+/code/notebooks/*_files/

@@ -1,0 +1,71 @@
+---
+title: "03 · Cobb–Douglas baseline"
+output: html_document
+---
+
+The rendered code chunks show the shared R pipeline used in the batch run.
+
+```{r setup, include=FALSE}
+repo <- normalizePath("../..", mustWork = TRUE)
+knitr::opts_knit$set(root.dir = repo)
+knitr::read_chunk(file.path(repo, "code/pipeline/partition.R"))
+knitr::read_chunk(file.path(repo, "code/pipeline/analyze.R"))
+```
+
+## Load and partition
+
+The shared R code validates finite inputs, sorts by country code, and assigns a 20% country holdout using seed 634. The five balanced training folds will be used in notebook 04. Python EDA uses these same training IDs.
+
+```{r load-analysis-data}
+```
+
+```{r partition-countries}
+```
+
+```{r check-split}
+stopifnot(!any(train$countrycode %in% test$countrycode))
+c(training = nrow(train), holdout = nrow(test))
+table(fold)
+```
+
+## Fit Cobb–Douglas OLS
+
+Regress log output on log capital and log employment using only training countries. The log–log specification imposes constant input slopes.
+
+```{r fit-baseline}
+```
+
+## Estimate coefficient uncertainty
+
+HC3 estimates uncertainty under unequal residual variances and independent observations. The 95% intervals use a normal approximation. The slope sum uses both variances and their covariance.
+
+```{r baseline-uncertainty}
+```
+
+```{r coefficient-table}
+knitr::kable(read.csv("results/tables/coefficients.csv"), digits = 3)
+```
+
+Holding the other input fixed, a 1% higher capital stock corresponds to approximately `r round(coef(baseline)[["log_capital"]], 3)`% higher fitted output. The corresponding employment estimate is `r round(coef(baseline)[["log_labor"]], 3)`%. A slope sum near one is compatible with constant returns under structural production assumptions. These cross-country associations can reflect omitted productivity, joint input choices, and shared country characteristics.
+
+## Translate the coefficients into a comparison you can say aloud
+
+The elasticity interpretation is local. For a 10% input difference, the
+exact proportional fitted-output difference on the exponentiated log scale
+is $1.10^{\hat\beta}-1$, holding the other input fixed. Scaling both inputs by
+10% uses the sum of the two slopes. These comparisons describe ratios of
+exponentiated fitted log outputs. Dollar-level mean predictions would require
+a separate treatment of retransformation.
+
+```{r translate-slopes}
+effects <- c(capital = coef(baseline)[[2]], employment = coef(baseline)[[3]],
+             both = sum(coef(baseline)[2:3]))
+knitr::kable(data.frame(input_change = names(effects),
+                        fitted_output_change_pct = 100 * (1.10^effects - 1)),
+             digits = 2)
+```
+
+The baseline uses the same two inputs as every alternative. That makes the
+comparison about how each model combines the inputs. Its straight log-scale
+surface also gives a clear reference for interpreting curvature, interactions,
+and any increase in predictive accuracy.

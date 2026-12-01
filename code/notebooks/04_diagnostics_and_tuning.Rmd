@@ -1,0 +1,222 @@
+---
+title: "04 · Training diagnostics and tuning"
+output: html_document
+---
+
+The rendered code chunks show the shared R pipeline used in the batch run.
+
+```{r setup, include=FALSE}
+repo <- normalizePath("../..", mustWork = TRUE)
+knitr::opts_knit$set(root.dir = repo)
+knitr::read_chunk(file.path(repo, "code/pipeline/partition.R"))
+knitr::read_chunk(file.path(repo, "code/pipeline/analyze.R"))
+```
+
+```{r prior-fit, ref.label=c("modeling-packages","load-analysis-data","partition-countries","fit-baseline","baseline-uncertainty"), include=FALSE}
+```
+
+## Diagnose the baseline
+
+Use residuals versus fitted values to examine curvature and unequal spread. Use the Q–Q plot to examine tails and Cook's distance to identify influential observations. The studentized Breusch–Pagan statistic screens for variance related to the inputs. VIF measures the inflation in slope variance associated with input correlation.
+
+```{r baseline-diagnostics}
+```
+
+```{r diagnostic-plots, fig.width=9, fig.height=4}
+par(mfrow = c(1, 2))
+plot(fitted(baseline), residuals(baseline), pch = 19,
+     xlab = "Fitted log output", ylab = "Observed minus fitted log output")
+abline(h = 0, lty = 2)
+lines(lowess(fitted(baseline), residuals(baseline)), col = "steelblue", lwd = 2)
+qqnorm(rstandard(baseline), pch = 19, main = "Standardized residuals")
+qqline(rstandard(baseline), lty = 2)
+```
+
+```{r diagnostic-tables}
+knitr::kable(read.csv("results/tables/baseline_summary.csv"), digits = 4)
+diagnostics <- read.csv("results/tables/baseline_diagnostics.csv")
+knitr::kable(head(diagnostics[order(-diagnostics$cooks_distance), ]),
+             digits = 3, row.names = FALSE)
+```
+
+## Specify the alternative models
+
+Translog ridge adds squared terms and an interaction. Each fit centers the input logs and standardizes the five expanded columns using its own fitting rows. The objective is mean squared error plus lambda times the sum of squared standardized coefficients, with a free intercept.
+
+```{r translog-ridge}
+```
+
+The GAM estimates additive thin-plate smooths and uses REML to estimate smoothing within each fit. The regression tree uses squared-error splits to model interactions through different split paths. Its minimum leaf size of five curbs small terminal groups.
+
+```{r model-dispatch}
+```
+
+## Tune on common training folds
+
+Compare ridge penalties from 10⁻⁵ to 1 in half-decade steps to span weak to substantial shrinkage. Compare GAM basis dimensions 4, 6, and 8 per input to allow increasing curvature with a small basis. Compare tree depth caps 2 through 6 to cover coarse through more detailed partitions. Pool validation residuals before computing RMSE and select the minimum within each model family.
+
+```{r cross-validation}
+```
+
+```{r tuning-results}
+knitr::kable(tuning, digits = 5, row.names = FALSE)
+knitr::kable(selected, digits = 5, row.names = FALSE, caption = "Selected configurations")
+```
+
+## Refit and inspect complexity
+
+Refit on all training countries. Summarize smooth flexibility with effective degrees of freedom and tree size with realized depth and leaf count.
+
+```{r refit-models}
+```
+
+```{r model-complexity}
+```
+
+```{r complexity-tables}
+knitr::kable(read.csv("results/tables/gam_complexity.csv"), digits = 4)
+knitr::kable(read.csv("results/tables/tree_complexity.csv"))
+```
+
+Compare local slopes at observed training pairs using central differences.
+The OLS slopes are constant, the GAM slopes depend on the input being varied,
+and translog slopes can depend on both inputs. Interpret sparse input combinations cautiously.
+
+```{r local-slopes}
+```
+
+```{r slope-plots, fig.width=9, fig.height=4}
+par(mfrow = c(1, 2))
+for (component in slopes) {
+  x_label <- if (unique(component$input) == "log_capital") "Log capital stock" else "Log employment"
+  matplot(component$log_input, component[c("ols", "ridge", "gam")],
+          pch = c(1, 16, 4), col = c("black", "steelblue", "firebrick"),
+          xlab = x_label, ylab = "Local log–log slope")
+  legend("topright", c("OLS", "Translog ridge", "GAM"),
+         pch = c(1, 16, 4), col = c("black", "steelblue", "firebrick"), bty = "n")
+}
+```
+
+## Explain what the diagnostics change
+
+The squared-residual test flags an unequal-variance pattern, which motivates
+the HC3 intervals in notebook 03. HC3 changes uncertainty estimates around
+the OLS coefficients and leaves the fitted predictions intact. Cook's
+distance flags countries worth inspecting individually. The following
+training-only check shows how the slopes move when the single most influential
+country is omitted. The full-sample training fit remains the benchmark.
+
+```{r influence-sensitivity}
+influential <- which.max(cooks.distance(baseline))
+omit_one <- lm(baseline_formula, data = train[-influential, ])
+knitr::kable(data.frame(term = names(coef(baseline)),
+                        full_training = unname(coef(baseline)),
+                        omit_most_influential = unname(coef(omit_one))),
+             digits = 3, caption = paste("Omitted for sensitivity:", train$country[influential]))
+```
+
+The omitted-country check shows how the fitted association is allocated
+between capital and employment. In this run the capital slope moves from
+0.783 to 0.750 and employment from 0.230 to 0.265. The exercise flags
+coefficient sensitivity even when the sum of the slopes changes little.
+
+## Read the tuning curves
+
+The dashed line is the OLS cross-validation score. The ridge curve shows the
+tradeoff between weak shrinkage and shrinking useful signals. The additive
+GAM selects the upper end of the basis grid on a slight improvement, while
+its fitted effective degrees of freedom are close to one per input. Basis
+dimension is a ceiling on flexibility. Effective degrees of freedom describe
+the flexibility actually used. Higher tree depth can fit more partitions,
+while the leaf size limits how far a branch can grow.
+
+```{r tuning-curves, fig.width=10, fig.height=3.6}
+par(mfrow = c(1, 3), mar = c(4.2, 4.1, 2.5, 0.8))
+ols_cv <- selected$cv_rmse[selected$model == "Cobb-Douglas OLS"]
+axis_names <- c("Translog ridge" = "Ridge penalty (log axis)",
+                "Additive GAM" = "Basis size per smooth",
+                "Regression tree" = "Tree depth cap")
+for (model in names(axis_names)) {
+  scores <- tuning[tuning$model == model, ]
+  chosen <- selected[selected$model == model, ]
+  plot(scores$value, scores$cv_rmse, type = "b", pch = 19,
+       log = if (model == "Translog ridge") "x" else "",
+       ylim = range(c(scores$cv_rmse, ols_cv)), main = model,
+       xlab = axis_names[[model]], ylab = "Training CV RMSE")
+  abline(h = ols_cv, lty = 2)
+  points(chosen$value, chosen$cv_rmse, col = "firebrick", pch = 19, cex = 1.3)
+}
+```
+
+OLS and translog ridge differ in both functional form and shrinkage, so their
+performance difference cannot be attributed to either change alone. As a
+training-only reference, compare the unpenalized translog with tuned ridge
+and OLS on the same folds. This auxiliary calculation leaves the primary
+four-model comparison unchanged.
+
+```{r translog-reference}
+unpenalized_errors <- lapply(seq_len(5), function(i) {
+  reference <- fit_ridge(train[fold != i, ], lambda = 0)
+  assessment <- train[fold == i, ]
+  assessment$log_output - predict_ridge(reference, assessment)
+})
+knitr::kable(data.frame(
+  specification = c("Cobb–Douglas OLS", "Unpenalized translog", "Tuned translog ridge"),
+  cv_rmse = c(ols_cv, sqrt(mean(unlist(unpenalized_errors)^2)),
+              selected$cv_rmse[selected$model == "Translog ridge"])
+), digits = 4)
+```
+
+Ridge gains a little over the unpenalized expansion in this training comparison.
+Both translog fits trail the simpler OLS on the common folds. The ridge CV score
+comes from the selected penalty and is a tuning score.
+
+## Compare the fitted production surfaces
+
+Each panel predicts log output from the same pair of inputs and uses the same
+fill scale. Black points mark observed training input pairs. Blank areas are
+more than 0.12 units from any training pair after rescaling both axes to the
+unit square. This display rule limits visual extrapolation and has no role in
+fitting or scoring. OLS has a constant slope, translog ridge can bend in both
+directions, the GAM can bend along each axis separately, and the tree has
+constant predictions within rectangular regions.
+
+```{r fitted-surfaces, fig.width=9, fig.height=8}
+capital_grid <- seq(min(train$log_capital), max(train$log_capital), length.out = 90)
+labor_grid <- seq(min(train$log_labor), max(train$log_labor), length.out = 90)
+grid <- expand.grid(log_capital = capital_grid, log_labor = labor_grid)
+sparse <- mgcv::exclude.too.far(grid$log_capital, grid$log_labor,
+                                train$log_capital, train$log_labor, dist = 0.12)
+surfaces <- lapply(names(fits), function(model) {
+  z <- predict_model(model, fits[[model]], grid)
+  z[sparse] <- NA_real_
+  matrix(z, nrow = length(capital_grid))
+})
+names(surfaces) <- names(fits)
+z_range <- range(unlist(surfaces), na.rm = TRUE)
+colors <- hcl.colors(32, "Viridis")
+par(mfrow = c(2, 2), mar = c(4, 4.3, 2.5, 1), oma = c(2, 0, 0, 0))
+for (model in names(surfaces)) {
+  image(capital_grid, labor_grid, surfaces[[model]], col = colors, zlim = z_range,
+        xlab = "Log capital stock", ylab = "Log employment", main = model)
+  points(train$log_capital, train$log_labor, pch = 16, cex = 0.35)
+}
+mtext(sprintf("Fitted log output: dark = %.1f, light = %.1f",
+              z_range[1], z_range[2]), side = 1, outer = TRUE, line = 0.4)
+```
+
+The shared fill scale highlights the broad output gradient. The local-slope
+plots above are more sensitive to subtle differences between the smooth fits.
+
+## Inspect residual spread and influential countries
+
+The scale–location plot looks for systematic changes in residual magnitude.
+The leverage plot shows how unusual the inputs are and how large the
+standardized residual is. Cook's-distance contours combine these two sources
+of influence. Read those plots alongside the earlier residual-versus-fitted
+and Q–Q plots.
+
+```{r spread-and-leverage, fig.width=9, fig.height=4.5}
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1))
+plot(baseline, which = c(3, 5), labels.id = train$countrycode, id.n = 3)
+```

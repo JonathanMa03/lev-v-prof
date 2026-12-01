@@ -1,23 +1,7 @@
-
-# Data manipulation and visualization
-tidyverse
-readr
-janitor
-
-# Regression and statistical learning
-glmnet
+# R recommended packages for the analysis
 mgcv
-splines
-boot
+rpart
 
-# Model evaluation and resampling
-rsample
-yardstick
-
-# Model diagnostics
-broom
-car
-
-# Reproducible reporting
+# Render the analysis notebooks
 knitr
 rmarkdown
