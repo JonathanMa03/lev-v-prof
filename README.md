@@ -1,43 +1,48 @@
-# Beyond Conventional Production Functions
+# Predicting value added at Chilean firms
 
 Jonathan Ma · Johns Hopkins University · Elements of Statistical Learning (553.634), Fall 2026
 
-This project asks whether flexible statistical learning methods improve prediction of economic output over a Cobb–Douglas benchmark. It uses the 2023 cross-section of Penn World Table 11.0 and compares log-linear OLS, translog ridge, an additive GAM, and a regression tree on a common country holdout. See the [research design](specs/research_design.md) for variable definitions, validation, and interpretation.
+Does separating skilled and unskilled labor improve prediction of value added for unseen firms, and do flexible models improve prediction further? The analysis runs entirely in R. [Research design](specs/research_design.md)
 
-## Review the analysis notebooks
+## Run from the repository root
 
-From the repository root, use Python 3.12 and R with the packages listed in `requirements_r.txt`.
+Use R 4.6 or newer. The preparation script uses `tools::sha256sum()` to verify the dataset archive.
 
 ```sh
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements_py.txt
 Rscript -e 'p <- scan("requirements_r.txt", what = "", comment.char = "#", quiet = TRUE); missing <- p[!vapply(p, requireNamespace, logical(1), quietly = TRUE)]; if (length(missing)) install.packages(missing, repos = "https://cloud.r-project.org")'
-python -m jupyterlab
+Rscript code/pipeline/prepare.R
+Rscript code/pipeline/partition.R
+Rscript code/pipeline/analyze.R
 ```
 
-Run the notebooks in order. Use the project virtual environment as the Python kernel and make sure `Rscript` is on your PATH for notebook 02.
+The first command for data preparation caches the verified `prodest` 1.0.2 source archive and extracts the bundled Chilean firm data without installing `prodest`. The pipeline builds the feature table, reserves entire firms, selects settings on the training folds, refits, and scores the common holdout.
 
-1. [Data loading and inspection](code/notebooks/01_data_loading.ipynb) downloads the official workbook, records its hash, and checks the legend, schema, and coverage.
-2. [Cleaning and exploratory analysis](code/notebooks/02_cleaning_and_eda.ipynb) audits eligibility, writes the transformed dataset, invokes the R partition step, and plots the training data.
-3. [Baseline model](code/notebooks/03_baseline.Rmd) shows the shared country split, fits Cobb–Douglas OLS, and interprets HC3 coefficient intervals.
-4. [Diagnostics and tuning](code/notebooks/04_diagnostics_and_tuning.Rmd) checks baseline residuals and influence, tunes the three alternatives with training folds, and examines model complexity.
-5. [Model evaluation](code/notebooks/05_model_evaluation.Rmd) verifies common holdout coverage and compares log-scale errors.
+- `data/metadata/` records the archive and cohort eligibility.
+- `results/tables/tuning.csv` shows the fixed Cobb–Douglas specifications and the GAM and tree settings tested.
+- `results/tables/selected.csv` shows settings chosen using training folds.
+- `results/tables/test_metrics.csv` and `test_predictions.csv` report held-out results.
+- `results/models/fits.rds` stores the final R fits and their settings.
 
-With Pandoc installed and available to R Markdown, render notebooks 03–05 from a repository-root terminal. Open the generated HTML files in `code/notebooks/` to review executed code, tables, and plots.
+Open [the analysis notebook](code/notebooks/chilean_analysis.Rmd) in RStudio after running the three scripts. Click **Knit** to review the training plots, model choices, and held-out comparisons. From a terminal with Pandoc available:
 
 ```sh
-Rscript -e 'for (file in sort(list.files("code/notebooks", pattern = "[.]Rmd$", full.names = TRUE))) rmarkdown::render(file, envir = new.env())'
+Rscript -e 'rmarkdown::render("code/notebooks/chilean_analysis.Rmd")'
 ```
 
-The official workbook is cached at `data/raw/pwt110.xlsx`. Tables, fitted models, and diagnostics are generated in `results/`. For batch reproduction with the same shared code, run `python code/pipeline/prepare.py` followed by `Rscript code/pipeline/analyze.R`. The Python script also accepts `--workbook /path/to/pwt110.xlsx`.
+The [presentation](specs/presentation.md) and [report](specs/report.md) specifications contain the course requirements.
 
-## Course deliverables
+## Data and code
 
-The [presentation spec](specs/presentation.md) calls for a five-minute presentation and a slide PDF due Monday, December 7, 2026 at 10:00 a.m. EST. The [report spec](specs/report.md) calls for a Quarto source file, its rendered PDF, supporting code and data, and a personal study explanation.
+Source data: Instituto Nacional de Estadísticas de Chile, Encuesta Nacional Industrial Anual (ENIA), sectoral subsample distributed in [Rovigatti's prodest 1.0.2](https://cran.r-project.org/package=prodest). The original project code uses the [MIT License](LICENSE).
 
-## Data and license
+## Build the presentation
 
-Feenstra, R. C., Inklaar, R., & Timmer, M. P. (2015). The Next Generation of the Penn World Table. *American Economic Review, 105*(10), 3150–3182. [Paper](https://doi.org/10.1257/aer.20130954)
+After running the analysis, regenerate the slide figures and compile the deck:
 
-[Penn World Table 11.0](https://doi.org/10.34894/FABVLR) is available under CC BY 4.0. The repository's original code is distributed under the [MIT License](LICENSE).
+```sh
+Rscript docs/pre/make_figures.R
+latexmk -cd -pdf docs/pre/presentation.tex
+```
+
+The compiled [presentation PDF](docs/pre/presentation.pdf) is the slide-only
+copy. The [LaTeX source](docs/pre/presentation.tex) contains the speaker cues.

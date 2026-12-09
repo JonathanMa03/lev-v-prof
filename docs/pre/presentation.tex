@@ -1,0 +1,206 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\IfFileExists{figures/training.pdf}
+  {\newcommand{\plotdir}{figures}}
+  {\newcommand{\plotdir}{docs/pre/figures}}
+
+\definecolor{ink}{HTML}{143044}
+\definecolor{accent}{HTML}{125F63}
+\definecolor{muted}{HTML}{475A64}
+\definecolor{paper}{HTML}{F8F8F4}
+\setbeamercolor{normal text}{fg=ink,bg=paper}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamercolor{structure}{fg=accent}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=0.8cm,text margin right=0.8cm}
+\setbeamertemplate{footline}{\hfill\textcolor{muted}{\scriptsize\insertframenumber}\hspace{0.8cm}\vspace{0.25cm}}
+\newcommand{\lede}[1]{\textcolor{muted}{#1}\par\vspace{0.30cm}}
+\newcommand{\captionline}[1]{\par\vspace{0.15cm}{\scriptsize\textcolor{muted}{#1}}}
+\newcommand{\smallgap}{\par\vspace{0.25cm}}
+
+\title{Predicting value added at Chilean firms}
+\author{Jonathan Ma}
+\date{Fall 2026}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \vfill
+  {\fontsize{30}{34}\selectfont\bfseries To Predict value added\par at Chilean firms\par}
+  \vspace{0.4cm}
+  {\large\itshape Does separating skilled and unskilled labor improve predictions for firms we have not seen? Do flexible models improve them further?\par}
+  \vspace{0.6cm}
+  {\bfseries Jonathan Ma}\par
+  {\small\itshape Fall 2026}
+  \vfill
+  \note{\textbf{20 seconds.} We start with capital and total employment. Then we ask whether it helps to split employment into skilled and unskilled labor. Finally, we compare those two Cobb--Douglas models with a GAM and a regression tree.}
+\end{frame}
+
+\begin{frame}{Data Source}
+  \lede{Chile's annual industrial survey (ENIA), 1997--2006. 1,944 observations from 401 firms.}
+  \small
+  Natural logs are used for value added, capital, labor counts, and prior investment.
+  \par\smallskip
+  \renewcommand{\arraystretch}{1.06}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.55cm}>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    \textbf{Field} & \textbf{Measure on the original scale} \\
+    \midrule
+    \textbf{Value added ($\mathrm{VA}$)} & Monetary value of goods produced during the year, minus spending on materials, energy, and services used to make them. \\
+    Capital stock ($K$) & Estimated monetary worth of buildings, machinery, and other fixed assets the firm has. A typical estimate starts from book values and adds investment minus depreciation. \\
+    Employment ($L$) & Number of skilled and unskilled workers combined. \\
+    Skilled share ($S$) & Fraction in skilled roles, such as technical or professional jobs. \\
+    Prior investment ($I_{t-1}$) & Money spent on fixed assets in the previous calendar year. Likely in thousands of Chilean pesos, with 1992 prices a plausible basis. \\
+    Year ($t$) & Calendar year of the observation. \\
+    \bottomrule
+  \end{tabularx}
+  \note{\textbf{30 seconds.} We predict value added for firms we haven't seen. The data come from Chile's ENIA survey via prodest 1.0.2. The package supplies the target directly. Labor values back-transform to near-exact integers, supporting a headcount interpretation. Capital construction and skilled occupations are inferred from related ENIA research. Thousands of pesos are a scale inference. The 1992 price base is an example used in related ENIA work, and the bundle does not confirm it. The source has 2,544 rows and 497 firms in 1996--2006. Requiring a record for the immediately preceding year leaves 1,944 rows. All models use that common sample. Firm ID determines the split and stays out of the predictors.}
+\end{frame}
+
+\begin{frame}{Baseline Variables}
+  \lede{Each dot shows one development firm in one year.}
+  \centering
+  \includegraphics[width=0.96\textwidth]{\plotdir/training.pdf}
+  \par\raggedright
+  {\small All axes use natural logs. Employment combines skilled and unskilled labor before logging.}
+  \captionline{The data documentation does not specify the monetary units or price base for value added and capital.}
+  
+  \note{\textbf{25 seconds.} Point out the positive relationships and the variation around them. Employment totals skilled and unskilled labor on the original scale before logging.}
+\end{frame}
+
+\begin{frame}{Additional Variables}
+  \lede{Skilled share is the percent of workers classified as skilled. Investment is in natural-log units.}
+  \centering
+  \includegraphics[width=0.96\textwidth]{\plotdir/additional_inputs.pdf}
+  \par\raggedright
+  {\small Skilled share has little linear association with value added ($r=0.01$).
+  Prior investment tracks value added ($r=0.74$) and is highly correlated with capital ($r=0.95$).}
+  \captionline{Investment is measured one year earlier. Its underlying monetary unit is unspecified.}
+  \note{\textbf{35 seconds.} Define skilled share as skilled workers divided by total workers. Explain why the investment observation is one year earlier. The plot has a positive raw relationship, but investment and capital overlap strongly. That motivates asking whether investment still helps once capital is in the regression. The skilled-share correlation is marginal and linear. It leaves open both a curved relationship and an interaction with capital.}
+\end{frame}
+
+\begin{frame}{Cobb--Douglas Baseline}
+  \[
+    \mathrm{VA}_{it}=A_t K_{it}^{\alpha}L_{it}^{\beta}e^{\varepsilon_{it}}
+    \quad\xrightarrow{\ \log\ }\quad
+    \log\mathrm{VA}_{it}=\log A_t+\alpha\log K_{it}+\beta\log L_{it}+\varepsilon_{it}
+  \]
+  {\small Holding the other input and year fixed, 1\% more capital predicts about 0.31\% higher value added. For labor, the estimate is 0.80\%.}
+  \begin{center}
+    \includegraphics[width=0.89\textwidth]{\plotdir/residuals.pdf}
+  \end{center}
+  \captionline{\textbf{Residual spread.} Firm-clustered Wald $p=0.0052$ (cutoff $0.05$).\newline
+  \textbf{Q--Q.} Upper-tail departure. Shapiro--Wilk $p\approx10^{-14}$ ($0.05$ reference under independence).}
+  \note{\textbf{45 seconds.} Taking logs gives an OLS regression with year-specific intercepts. The residual spread test jointly tests whether squared residuals vary with capital or labor after year adjustment, allowing dependence within firms. The Shapiro--Wilk number is descriptive because rows repeat within firms. Use the Q--Q plot to show the upper tail. The slopes are associations across firms.}
+\end{frame}
+
+\begin{frame}{Does it help to separate skilled and unskilled labor?}
+  \lede{Split-labor Cobb--Douglas (Split CD)}
+  \[
+    \log\mathrm{VA}_{it}
+      = \alpha_t + \beta_K\log K_{it}
+      + \beta_S\log L_{S,it} + \beta_U\log L_{U,it} + \varepsilon_{it}
+  \]
+  \begin{itemize}
+    \item $L_S$ is skilled labor and $L_U$ is unskilled labor.
+    \item Firms with the same total employment can differ in the kind of work they do. Separate terms let workforce mix affect the prediction.
+    \item The fitted labor elasticities are 0.45 for skilled labor and 0.38 for unskilled labor, with other inputs and year held fixed.
+  \end{itemize}
+  \captionline{The two Cobb--Douglas models use the same capital and year controls. Only the treatment of labor changes.}
+  \note{\textbf{45 seconds.} In the baseline, two firms with the same capital, total labor, and year get the same prediction. Here they can get different predictions when their workforce mix differs. For example, at fixed unskilled labor, capital, and year, 1 percent more skilled labor corresponds to about 0.45 percent higher fitted value added. These are fitted associations. The prediction comparison is the test of whether this added distinction helps.}
+\end{frame}
+
+\begin{frame}{Does the labor slope change as employment rises?}
+  \[
+    \widehat{\log(\mathrm{VA})}=\widehat{\alpha}_t+
+      f_K(\log K)+f_L(\log L)+f_S(S)+f_I(I_{t-1})
+  \]
+  \centering
+  \includegraphics[width=0.91\textwidth]{\plotdir/gam.pdf}
+  \par\raggedright
+  {\small CV chose basis size 6. The fitted labor and skill-share curves used about 4.7 and 4.4 effective degrees of freedom.}
+  \captionline{The y-axis shows how many log points each term adds to the prediction. Zero means no adjustment from that term. A 0.10 rise means about 11\% higher predicted value added at fixed other inputs.}
+  \note{\textbf{45 seconds.} Show what the GAM learned by tracing the two fitted curves. An additive GAM lets each input bend on its own. Here the curves for labor and skill share use several effective degrees of freedom. The GAM also fits capital and prior investment. Tune the basis size among 4, 6, and 8, with REML choosing the smoothing penalty within each fit. The curves show fitted associations.}
+\end{frame}
+
+\begin{frame}{Should prediction rules vary with capital stock?}
+  \lede{Follow a branch to see which input the tree uses next.}
+  \centering
+  \begin{tikzpicture}[every node/.style={align=center,font=\small},
+                     box/.style={draw=accent,fill=accent!7,inner sep=4pt},
+                     group/.style={draw=muted,inner sep=3pt}]
+    \node[box] (root) at (0,2.9) {Log capital $<12.71$?};
+    \node[box] (left) at (-3.0,1.55) {Log labor $<2.40$?};
+    \node[box] (right) at (3.0,1.55) {Log capital $<14.71$?};
+    \node[group] (ll) at (-4.45,0.19) {427 rows};
+    \node[group] (lr) at (-1.6,0.19) {589 rows};
+    \node[group] (rl) at (1.6,0.19) {403 rows};
+    \node[group] (rr) at (4.45,0.19) {108 rows};
+    \draw[->,muted] (root) -- node[above left,font=\scriptsize]{Yes} (left);
+    \draw[->,muted] (root) -- node[above right,font=\scriptsize]{No} (right);
+    \draw[->,muted] (left) -- node[above left,font=\scriptsize]{Yes} (ll);
+    \draw[->,muted] (left) -- node[above right,font=\scriptsize]{No} (lr);
+    \draw[->,muted] (right) -- node[above left,font=\scriptsize]{Yes} (rl);
+    \draw[->,muted] (right) -- node[above right,font=\scriptsize]{No} (rr);
+  \end{tikzpicture}
+  \par\raggedright
+  {\small The full tree continues from all four groups. CV chose depth 5, with 25 final leaves.}
+  \captionline{First two levels of splits. Thresholds are rounded. Each final leaf predicts its mean log value added.}
+  \note{\textbf{35 seconds.} Trace the lower-capital branch. The next decision uses labor there, and the higher-capital branch splits on capital again. That illustrates how the tree adapts the prediction rule to the part of input space. It chooses splits that reduce squared error. We compared depth caps two through six and kept a minimum of 15 firm-years per leaf.}
+\end{frame}
+
+\begin{frame}{Where did predictions improve over CD?}
+  \lede{Tune on five firm-grouped folds. Then predict the same 80 held-out firms.}
+  \centering
+  \includegraphics[width=0.96\textwidth]{\plotdir/heldout_predictions.pdf}
+  \par\raggedright
+  {\small Average absolute errors within each firm. Split CD improves on CD for 34 firms, and GAM improves for 50.}
+  \note{\textbf{40 seconds.} All rows for a firm stay together. We tune on 321 firms, then refit on those firms before scoring 417 observations from 80 held-out firms. Average absolute errors within each firm before subtracting. The GAM lowers error for 50 of 80 firms. The tree helps on fewer firms, even though its overall error improves on the next slide.}
+\end{frame}
+
+\begin{frame}{The GAM had the lowest error on held-out firms}
+  \lede{Same 80 firms and 417 firm-year observations for all four models}
+  \renewcommand{\arraystretch}{1.21}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    \textbf{Model} & \textbf{CV RMSE} & \textbf{Test RMSE} & \textbf{Test MAE} \\
+    \midrule
+    CD & 0.7480 & 0.7992 & 0.6117 \\
+    Split CD & 0.7642 & 0.8031 & 0.6204 \\
+    \textbf{GAM} & \textbf{0.6912} & \textbf{0.6406} & \textbf{0.4895} \\
+    RT & 0.7467 & 0.7093 & 0.5528 \\
+    \bottomrule
+  \end{tabular*}
+  \captionline{Log value-added units. Lower is better. CV chooses settings. The test set evaluates final fits.}
+  \note{\textbf{50 seconds.} Read across the baseline and GAM rows. The GAM cuts test RMSE by 19.9 percent and test MAE by about 20.0 percent. The tree also improves both test metrics. Split CD scores slightly worse than CD on both held-out metrics and also scored worse in development CV. RMSE gives more weight to large misses, while MAE measures the average absolute miss. The GAM was already the choice by development CV before computing these test scores.}
+\end{frame}
+
+\begin{frame}{Preliminary Results}
+  \begin{itemize}
+    \item The GAM cut held-out RMSE by about 20\%.
+    \item Separating skilled and unskilled labor slightly increased held-out error.
+    \item Cobb--Douglas still gives two slopes that are easy to explain.
+  \end{itemize}
+  \medskip
+  {\small The result applies to this sectoral sample and firms with observed prior investment.}
+  \note{\textbf{30 seconds.} Splitting labor did not improve accuracy on these firms. The GAM performed best on this split. The GAM and tree can also use prior investment, so this comparison does not isolate the impact of curvature. Use that model if the goal is prediction, and keep Cobb--Douglas as a reference for interpretation. The test covers one sectoral subsample and the observed years. We cannot identify a causal production relationship or assume the same improvement in another industry.}
+\end{frame}
+
+\begin{frame}{Backup: Why not time series analysis?}
+  \lede{We predict value added for a new firm in a year we have observed.}
+  \begin{itemize}
+    \item Capital, employment, and the other inputs are available at prediction time.
+    \item Year effects allow the average level of value added to shift.
+    \item Holding out entire firms tests how well the model transfers to new firms.
+  \end{itemize}
+  \smallgap
+  A time-series forecast would split by year and use inputs available before the forecast.
+  \note{\textbf{20 seconds.} The same firm can appear in several years, which is why we group it. Prior investment uses one earlier observation, but we do not need a history of the firm's value added. A future-year forecasting question would call for a different split.}
+\end{frame}
+
+\end{document}

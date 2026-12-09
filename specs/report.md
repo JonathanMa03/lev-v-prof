@@ -47,3 +47,10 @@ Supporting files: R/Python scripts and any linked resource files. Include brief 
 Source data files used in the analysis.
 
 Sections 1-4 are assessed on statistical understanding, correct fitting and interpretation, thoughtful model comparison, readability, and reproducibility.
+
+## Chilean firm analysis
+
+Use the [research design](research_design.md) and the common held-out firm
+results. Explain how allowing separate skilled and unskilled labor elasticities
+changes Cobb–Douglas. Compare both specifications with the GAM and regression
+tree. Distinguish CV tuning scores from held-out results.

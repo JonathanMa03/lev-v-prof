@@ -1,7 +1,7 @@
-# R recommended packages for the analysis
+# Model fitting
 mgcv
 rpart
 
-# Render the analysis notebooks
+# Optional review notebook
 knitr
 rmarkdown

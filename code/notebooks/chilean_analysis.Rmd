@@ -1,0 +1,131 @@
+---
+title: "Predicting value added at Chilean firms"
+author: "Jonathan Ma"
+output: html_document
+---
+
+## Question and data
+
+Does separating skilled and unskilled labor improve prediction of value added for unseen firms, and do flexible models improve prediction further? Use the ENIA subsample
+distributed in [prodest 1.0.2](https://cran.r-project.org/package=prodest).
+The prediction task uses observed capital, labor, and year for firms outside
+the fitting sample.
+
+```{r setup, include=FALSE}
+repo <- if (file.exists("code/pipeline/prepare.R")) getwd() else normalizePath("../..")
+knitr::opts_chunk$set(echo = FALSE, fig.align = "center")
+result <- function(name) read.csv(file.path(repo, "results/tables", paste0(name, ".csv")))
+processed <- file.path(repo, "data/processed/chilean_firms.csv")
+if (!file.exists(processed) || !file.exists(file.path(repo, "results/tables/test_metrics.csv"))) {
+  stop("Run prepare.R, partition.R, and analyze.R from the repository root first.")
+}
+panel <- read.csv(processed)
+partitions <- result("partitions")
+training <- panel[panel$firm %in% partitions$firm[partitions$split == "train"], ]
+```
+
+## Explore the development firms
+
+Total labor adds skilled and unskilled labor on the original scale before
+logging. Skill share measures the skilled fraction. Investment comes from
+exactly one year earlier, so all models use the same eligible firm-years.
+
+```{r cohort}
+provenance <- read.csv(file.path(repo, "data/metadata/provenance.csv"))
+knitr::kable(provenance[c("source_rows", "source_firms", "eligible_rows", "eligible_firms")],
+             col.names = c("Source firm-years", "Source firms", "Eligible firm-years", "Eligible firms"))
+knitr::kable(result("sample"), col.names = c("Split", "Firms", "Firm-years"))
+```
+
+```{r training-scatter, fig.width=8, fig.height=3.7}
+par(mfrow = c(1, 2))
+plot(training$log_capital, training$log_value_added, pch = 16, cex = 0.57,
+     col = "#125F634C", xlab = "Log capital", ylab = "Log value added")
+plot(training$log_labor, training$log_value_added, pch = 16, cex = 0.57,
+     col = "#125F634C", xlab = "Log total employment", ylab = "Log value added")
+```
+
+## Fit and diagnose Cobb–Douglas
+
+The baseline regresses log value added on log capital and log labor, with
+year effects. Each input coefficient describes the fitted percentage
+response to a 1% input change with the remaining inputs fixed. The slopes
+describe associations across firms in this sample.
+
+```{r baseline, fig.width=8, fig.height=3.7}
+coefs <- result("baseline_coefficients")
+knitr::kable(coefs[coefs$term %in% c("log_capital", "log_labor"), ], digits = 4)
+diagnostics <- result("baseline_diagnostics")
+par(mfrow = c(1, 2))
+plot(diagnostics$fitted, diagnostics$residual, pch = 16, cex = 0.57,
+     col = "#125F634C", xlab = "Fitted log value added", ylab = "Observed minus fitted")
+abline(h = 0, lty = 2)
+qqnorm(diagnostics$residual, pch = 16, cex = 0.57, col = "#125F634C")
+qqline(diagnostics$residual, lty = 2)
+```
+
+The firm-clustered Wald test checks whether squared residuals are associated
+with capital and labor after adjusting for year. The Shapiro–Wilk p-value is
+an independence reference for the Q–Q plot because firms contribute repeated rows.
+
+```{r diagnostic-tests}
+knitr::kable(result("baseline_diagnostic_tests"), row.names = FALSE, digits = 6,
+             format.args = list(scientific = TRUE))
+```
+
+## Split labor and validate on grouped training folds
+
+The split-labor Cobb–Douglas replaces the total-employment term with
+separate log skilled and log unskilled employment. It retains log capital
+and year intercepts. Each labor coefficient is the fitted elasticity
+for that group with the other group's labor, capital, and year fixed.
+
+The two Cobb–Douglas models have fixed specifications. The same five
+firm-grouped folds compare the models and tune GAM basis size and tree depth.
+The GAM and tree also have access to prior investment.
+
+```{r choices}
+coefs <- result("split_labor_coefficients")
+knitr::kable(coefs[coefs$term %in% c("log_capital", "log_skilled_labor", "log_unskilled_labor"), ],
+             digits = 4, row.names = FALSE, caption = "Split-labor Cobb–Douglas input elasticities")
+selected <- result("selected")
+knitr::kable(selected, digits = 4, row.names = FALSE)
+knitr::kable(result("gam_complexity"), digits = 3, row.names = FALSE,
+             caption = "Effective degrees of freedom from the fitted GAM")
+knitr::kable(result("tree_complexity"), row.names = FALSE,
+             caption = "Terminal leaf count from the fitted regression tree")
+```
+
+## Compare predictions on the same held-out firms
+
+All four models were fit on the full development sample using their fixed or CV-selected settings. RMSE is
+primary and gives more weight to large errors. MAE averages absolute errors.
+Both are in log value-added units.
+
+```{r test-table}
+metrics <- result("test_metrics")
+baseline_rmse <- metrics$rmse[metrics$model == "Cobb-Douglas OLS"]
+metrics$rmse_gain_pct <- 100 * (1 - metrics$rmse / baseline_rmse)
+knitr::kable(metrics, digits = 4, row.names = FALSE,
+             col.names = c("Model", "Test RMSE", "Test MAE", "RMSE reduction vs. OLS (%)"))
+```
+
+```{r test-fit, fig.width=8, fig.height=7}
+pred <- result("test_predictions")
+limits <- range(pred[c("observed", "predicted")])
+par(mfrow = c(2, 2))
+for (name in c("Cobb-Douglas OLS", "Split-labor Cobb-Douglas", "Additive GAM", "Regression tree")) {
+  rows <- pred[pred$model == name, ]
+  plot(rows$observed, rows$predicted, xlim = limits, ylim = limits, asp = 1,
+       pch = 16, cex = .62, col = "#125F6366", main = name,
+       xlab = "Observed log value added", ylab = "Predicted log value added")
+  abline(0, 1, lty = 2)
+}
+```
+
+Splitting labor slightly increased both held-out errors relative to total
+employment. The GAM had the lowest error in development CV and on the
+held-out firms. The GAM and tree use different functional forms and also have
+access to prior investment, so their improved accuracy cannot be attributed
+to any one modeling change. This comparison uses the same previously
+evaluated holdout and applies to the eligible firms and observed years.

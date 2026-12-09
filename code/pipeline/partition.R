@@ -1,22 +1,14 @@
-# Run or source from the repository root.
-## ---- load-analysis-data
-data <- read.csv("data/processed/pwt_cross_section.csv")
-predictors <- c("log_capital", "log_labor")
-stopifnot(nrow(data) >= 50, !anyDuplicated(data$countrycode),
-          all(is.finite(as.matrix(data[c("log_output", predictors)]))))
-data <- data[order(data$countrycode), ]
-dir.create("results/tables", recursive = TRUE, showWarnings = FALSE)
-export <- function(x, name) {
-  write.csv(x, file.path("results/tables", paste0(name, ".csv")), row.names = FALSE)
-}
-
-## ---- partition-countries
+# Hold out complete firms and share a single balanced-by-firm fold assignment.
+panel <- read.csv("data/processed/chilean_firms.csv")
+firms <- sort(unique(panel$firm))
+stopifnot(length(firms) >= 30L, !anyNA(panel),
+          !anyDuplicated(panel[c("firm", "year")]))
 set.seed(634)
-holdout <- sample.int(nrow(data), floor(0.2 * nrow(data)))
-train <- data[-holdout, ]
-test <- data[holdout, ]
-fold <- sample(rep(seq_len(5), length.out = nrow(train)))
-export(rbind(data.frame(countrycode = train$countrycode, split = "train", fold = fold),
-             data.frame(countrycode = test$countrycode, split = "test", fold = NA)),
-       "partitions")
-
+holdout <- sample(firms, floor(0.2 * length(firms)))
+development <- setdiff(firms, holdout)
+folds <- sample(rep(seq_len(5), length.out = length(development)))
+partitions <- data.frame(firm = firms, split = ifelse(firms %in% holdout, "test", "train"),
+                         fold = folds[match(firms, development)])
+dir.create("results/tables", recursive = TRUE, showWarnings = FALSE)
+write.csv(partitions, "results/tables/partitions.csv", row.names = FALSE)
+print(table(partitions$split))
