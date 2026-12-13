@@ -22,14 +22,23 @@ split_labor <- log_value_added ~ log_capital + log_skilled_labor + log_unskilled
 tree_formula <- update(baseline, . ~ . + skilled_share + lag_log_investment)
 
 fit_linear <- function(rows, formula) lm(formula, data = rows)
-fit_gam <- function(rows, value) {
-  gam(log_value_added ~ s(log_capital, k = value) + s(log_labor, k = value) +
-        s(skilled_share, k = value) + s(lag_log_investment, k = value) + year,
-      data = rows, method = "REML")
+fit_gam <- function(rows, value, use_history = FALSE, use_interaction = FALSE) {
+  formula <- log_value_added ~ s(log_capital, k = value) + s(log_labor, k = value) +
+    s(skilled_share, k = value) + s(lag_log_investment, k = value) + year
+  if (use_history) formula <- update(formula, . ~ . + s(lag_log_value_added, k = value))
+  if (use_interaction) {
+    formula <- update(formula, . ~ . + ti(log_capital, skilled_share, k = c(4, 4)))
+  }
+  gam(formula, data = rows, method = "REML")
 }
 fit_tree <- function(rows, value) {
   rpart(tree_formula, data = rows, method = "anova",
         control = rpart.control(cp = 0, minbucket = 15, maxdepth = value, xval = 0))
+}
+fit_forest <- function(rows, value) {
+  set.seed(634)
+  randomForest::randomForest(update(tree_formula, . ~ . + lag_log_value_added),
+                             data = rows, mtry = value, ntree = 500, nodesize = 10)
 }
 candidates <- list(
   "Cobb-Douglas OLS" = list(grid = "Total employment",
@@ -37,7 +46,18 @@ candidates <- list(
   "Split-labor Cobb-Douglas" = list(grid = "Skilled and unskilled labor",
                                   fit = function(rows, value) fit_linear(rows, split_labor)),
   "Additive GAM" = list(grid = c(4, 6, 8), fit = fit_gam),
-  "Regression tree" = list(grid = 2:6, fit = fit_tree)
+  "CD + prior value added" = list(grid = "Linear history term",
+                                 fit = function(rows, value) {
+                                   fit_linear(rows, update(baseline, . ~ . + lag_log_value_added))
+                                 }),
+  "GAM + interaction" = list(grid = c(4, 6, 8),
+                             fit = function(rows, value) fit_gam(rows, value, use_interaction = TRUE)),
+  "GAM + prior value added" = list(grid = c(4, 6, 8),
+                                  fit = function(rows, value) fit_gam(rows, value, use_history = TRUE)),
+  "GAM + history + interaction" = list(grid = c(4, 6, 8),
+    fit = function(rows, value) fit_gam(rows, value, use_history = TRUE, use_interaction = TRUE)),
+  "Regression tree" = list(grid = 2:6, fit = fit_tree),
+  "Random forest + history" = list(grid = c(2, 4, 6), fit = fit_forest)
 )
 
 score_training <- function(name, candidate) {

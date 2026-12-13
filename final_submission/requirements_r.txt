@@ -1,0 +1,8 @@
+# Model fitting
+mgcv
+rpart
+randomForest
+
+# Optional review notebook
+knitr
+rmarkdown

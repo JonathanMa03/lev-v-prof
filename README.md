@@ -35,6 +35,10 @@ The [presentation](specs/presentation.md) and [report](specs/report.md) specific
 
 Source data: Instituto Nacional de Estadísticas de Chile, Encuesta Nacional Industrial Anual (ENIA), sectoral subsample distributed in [Rovigatti's prodest 1.0.2](https://cran.r-project.org/package=prodest). The original project code uses the [MIT License](LICENSE).
 
+## Build the final report
+
+Run the three analysis scripts above, then run `quarto render docs/paper/report.qmd` with Quarto and a TeX installation that includes XeLaTeX. The [source](docs/paper/report.qmd) and [PDF](docs/paper/report.pdf) include the prior-value-added and interaction checks and the random forest. The pinned dataset archive is in `data/raw/`.
+
 ## Build the presentation
 
 After running the analysis, regenerate the slide figures and compile the deck:

@@ -38,3 +38,14 @@ Use seed 634 and reserve 80 complete firms. Assign the other 321 firms to five f
 Use an 11-year source panel with the first eligible prior-investment target year in 1997. All fitting folds have examples of all eligible years. Each investment lag comes from the same firm. In the tree, year is offered as a split predictor.
 
 Use fixed specifications for both Cobb–Douglas regressions. Tune GAM basis size over 4, 6, and 8, with REML smoothing within each fit. Tune tree depth over 2 through 6 with a fixed minimum leaf size of 15 firm-years. Refit each selected specification using all 321 development firms. Evaluate RMSE and MAE on the same 80 held-out firms. Record model choice based on training CV before looking at test scores. The holdout was previously used in this project. This revision evaluates the models on the same firms for a paired comparison, without claiming fresh external validation.
+
+## Final report extensions
+
+Use the previous calendar year's log value added as a predictor when it would
+be known at prediction time. Retain the presentation firm split and evaluate
+every model on the same eligible rows. Add a linear history term to Cobb–Douglas
+and compare four GAMs crossing history availability with a capital-by-skilled-share
+tensor-product interaction. Neither interaction margin replaces its main effect.
+Use a history-enabled random forest as a third distinct modeling approach
+alongside the GAM and single tree. Tune the forest's split candidate count on
+the same five firm-grouped folds.

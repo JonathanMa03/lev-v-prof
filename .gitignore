@@ -31,6 +31,7 @@ __pycache__/
 /data/metadata/
 /results/
 !/data/raw/.gitkeep
+!/data/raw/prodest_1.0.2.tar.gz
 !/data/processed/.gitkeep
 
 # Local configuration and temporary files

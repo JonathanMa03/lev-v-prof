@@ -31,7 +31,8 @@ panel <- data.frame(
   log_skilled_labor = raw$fX1, log_unskilled_labor = raw$fX2,
   log_labor = largest + log(exp(raw$fX1 - largest) + exp(raw$fX2 - largest)),
   skilled_share = plogis(raw$fX1 - raw$fX2),
-  lag_log_investment = raw$inv[lag_row]
+  lag_log_investment = raw$inv[lag_row],
+  lag_log_value_added = raw$Y[lag_row]
 )
 eligible <- apply(is.finite(as.matrix(panel)), 1, all)
 audit <- data.frame(firm = panel$firm, year = panel$year,

@@ -88,7 +88,8 @@ The GAM and tree also have access to prior investment.
 coefs <- result("split_labor_coefficients")
 knitr::kable(coefs[coefs$term %in% c("log_capital", "log_skilled_labor", "log_unskilled_labor"), ],
              digits = 4, row.names = FALSE, caption = "Split-labor Cobb–Douglas input elasticities")
-selected <- result("selected")
+presentation_models <- c("Cobb-Douglas OLS", "Split-labor Cobb-Douglas", "Additive GAM", "Regression tree")
+selected <- subset(result("selected"), model %in% presentation_models)
 knitr::kable(selected, digits = 4, row.names = FALSE)
 knitr::kable(result("gam_complexity"), digits = 3, row.names = FALSE,
              caption = "Effective degrees of freedom from the fitted GAM")
@@ -103,7 +104,7 @@ primary and gives more weight to large errors. MAE averages absolute errors.
 Both are in log value-added units.
 
 ```{r test-table}
-metrics <- result("test_metrics")
+metrics <- subset(result("test_metrics"), model %in% presentation_models)
 baseline_rmse <- metrics$rmse[metrics$model == "Cobb-Douglas OLS"]
 metrics$rmse_gain_pct <- 100 * (1 - metrics$rmse / baseline_rmse)
 knitr::kable(metrics, digits = 4, row.names = FALSE,
