@@ -15,7 +15,39 @@ execute:
 
 ```{r}
 #| include: false
-repo <- if (file.exists("code/pipeline/analyze.R")) "." else "../.."
+find_project <- function(path = getwd()) {
+  path <- normalizePath(path, mustWork = TRUE)
+  repeat {
+    if (file.exists(file.path(path, "code/pipeline/analyze.R"))) return(path)
+    parent <- dirname(path)
+    if (identical(parent, path)) {
+      stop("Open the complete submission folder or run from the repository root.", call. = FALSE)
+    }
+    path <- parent
+  }
+}
+
+ensure_report_inputs <- function(repo) {
+  tables <- c("partitions", "selected", "test_metrics", "test_predictions", "baseline_diagnostics")
+  inputs <- c("data/processed/chilean_firms.csv", file.path("results/tables", paste0(tables, ".csv")))
+  if (all(file.exists(file.path(repo, inputs)))) return(invisible(NULL))
+
+  old_dir <- setwd(repo)
+  on.exit(setwd(old_dir))
+  for (script in c("prepare.R", "partition.R", "analyze.R")) {
+    path <- file.path("code/pipeline", script)
+    output <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+                                      shQuote(path), stdout = TRUE, stderr = TRUE))
+    if (!is.null(attr(output, "status"))) {
+      stop(paste(c(paste("Could not generate report inputs using", path), output),
+                 collapse = "\n"), call. = FALSE)
+    }
+  }
+  stopifnot(all(file.exists(file.path(repo, inputs))))
+}
+
+repo <- find_project()
+ensure_report_inputs(repo)
 read_result <- function(name) read.csv(file.path(repo, "results/tables", paste0(name, ".csv")))
 panel <- read.csv(file.path(repo, "data/processed/chilean_firms.csv"))
 partition <- read_result("partitions")
@@ -35,11 +67,11 @@ reduction <- function(from, to) 100 * (1 - to / from)
 
 # Data and exploration
 
-Can we improve on Cobb–Douglas when predicting log value added for a Chilean firm held out from model fitting? I compare ways of using workforce composition, past value added, and flexible input relationships. The follow-up interaction asks whether the association between capital and current value added varies with skilled share.
+This study asks how accurately a Cobb–Douglas model can predict log value added for Chilean firms outside the training sample. I test whether the composition of the workforce or the previous year's value added improves those predictions, and whether more flexible models offer a further gain. I also test whether the relationship between capital and value added varies with the share of skilled workers.
 
-The annual Chilean industrial survey (ENIA) subsample bundled with [`prodest` 1.0.2](https://cran.r-project.org/web/packages/prodest/refman/prodest.html#chilean) contains 2,544 records for 497 firms over 1996–2006. Value added is the monetary value of production less intermediate purchases. The package supplies logged value added, capital, investment, and skilled and unskilled labor. The package does not specify the original price basis or the exact occupational coding. Labor values back-transform to near-integer counts. I sum those counts for total employment and divide skilled labor by that total for skilled share.
+The [`prodest` 1.0.2 package](https://cran.r-project.org/web/packages/prodest/refman/prodest.html#chilean) contains a subsample of Chile's annual industrial survey (ENIA), with 2,544 observations from 497 firms between 1996 and 2006. Value added measures the monetary value of production after subtracting intermediate purchases. The package supplies value added, capital, investment, and skilled and unskilled employment on the log scale. It does not specify the price basis or the exact occupational classifications. To calculate total employment, I exponentiate and add the two employment variables. Skilled share is skilled employment divided by that total.
 
-I match the previous calendar year by firm ID to obtain lagged log investment and lagged log value added. I exclude nonfinite records and records without usable lags. The common sample contains 1,944 firm-year observations from 401 firms (1997–2006). I keep eligible extreme observations and omit contemporaneous materials because they overlap with the accounting definition of the response. The results apply to firms with usable adjacent-year records. History models require the prior-year value added to be known at prediction time.
+I matched each firm to its record from the previous calendar year to obtain lagged log investment and log value added. After dropping observations with missing or nonfinite inputs, the common sample contained 1,944 observations from 401 firms between 1997 and 2006. I kept extreme observations that met these rules and excluded current materials spending because it enters the accounting definition of value added. Models that use prior-year value added assume it is available at prediction time.
 
 ```{r}
 #| label: fig-eda
@@ -54,7 +86,7 @@ plot(100 * train$skilled_share, train$log_value_added, xlab = "Skilled share (%)
      ylab = "Current log value added", pch = 16, cex = 0.53, col = "#125F6355")
 ```
 
-The previous year's outcome is a plausible predictor because persistent differences in firms' operations and scale can carry across adjacent years. These plots show marginal associations. They pool observations from firms of different sizes and years.
+Firms that produce more in one year tend to produce more the next, which makes prior value added a plausible predictor. Skilled share is more concentrated near the ends of its range. Both plots pool firms of different sizes and observations from different years.
 
 # Baseline model
 
@@ -63,7 +95,7 @@ $$
 VA_{it}=A_t K_{it}^{\alpha}L_{it}^{\beta}\exp(\varepsilon_{it}),\qquad
 \log VA_{it}=a_t+\alpha\log K_{it}+\beta\log L_{it}+\varepsilon_{it}.
 $$
-Capital and labor summarize productive resources, and the year intercept absorbs shifts shared by firms. I fit OLS on the development firms and estimate both elasticities freely. Holding the other input and year fixed, 1% more capital corresponds to about 0.31% higher fitted value added. The corresponding labor estimate is 0.80%. The slopes describe fitted associations.
+Capital and labor represent the firm's productive resources, and a separate intercept for each year accounts for shifts shared across firms. I fit the log-linear equation by OLS and estimated both elasticities without constraining their sum. Holding employment and year fixed, a 1% increase in capital corresponds to about 0.31% higher fitted value added. Holding capital and year fixed, the corresponding estimate for employment is 0.80%. These estimates describe associations in the fitted model.
 
 ```{r}
 #| label: fig-residuals
@@ -79,16 +111,18 @@ qqnorm(d$residual, main = "", pch = 16, cex = 0.53, col = "#125F6355")
 qqline(d$residual, lty = 2)
 ```
 
-A firm-clustered Wald test of the capital and labor slopes in a regression of squared residuals on the inputs and year gave $p=0.0052$. This is evidence of uneven error spread while allowing dependence within firms. I interpret the Q–Q plot visually because repeated firm observations complicate an independence-based normality test. Both baseline input VIFs were about 1.89 after year adjustment. The diagnostics describe the baseline's errors and guide the interpretation of its coefficients and uncertainty. I retained the plain OLS fit as a prediction benchmark.
+The residuals have uneven spread, and the Q–Q plot shows several large underpredictions. To examine the spread, I regressed squared residuals on capital, labor, and year and used a firm-clustered Wald test to test the two input coefficients jointly. The result ($p=0.0052$) supports the visual evidence of uneven variance while allowing observations within a firm to be dependent. I read the Q–Q plot descriptively because the same firms appear in several years. The variance inflation factors for capital and labor were both about 1.89 after accounting for year. I retained OLS as the benchmark for the prediction comparison.
 
 # A range of models
 
-- **Linear comparisons.** Split CD replaces total employment with separate log skilled and unskilled labor terms. It asks whether distinguishing worker groups helps at fixed capital and year. CD + history instead adds prior log value added to the baseline, providing a direct same-form comparison for the history feature.
-- **GAM.** Smooth log capital, log total employment, skilled share, and lagged log investment separately, with a year factor. The thin-plate regression spline basis permits changing slopes, and REML estimates smoothness penalties within each fit. The history specification adds a smooth of lagged log value added. The interaction specification adds a penalized tensor-product term `ti(log_capital, skilled_share)` alongside both main effects. This tests whether capital's predictive association varies with workforce composition. The fourth GAM includes both additions.
-- **Regression tree.** Split on the four predictors and year available to the original GAM. A tree can learn different rules in different predictor ranges. The minimum leaf size is 15 observations.
-- **Random forest with history.** Average 500 regression trees, each fit to a bootstrap sample of training rows with a random subset of candidate predictors at each split. The forest uses the same predictors as the history GAM, providing a comparison between smooth and tree-based prediction with the same inputs. The single tree uses no history. Bootstrap samples are drawn inside each fit. Validation remains grouped by firm.
+- **Linear regressions.** Split CD replaces log total employment with separate terms for log skilled and unskilled employment. This allows two firms with the same headcount to receive different predictions if their workforce composition differs. CD + history adds prior-year log value added to the baseline while leaving the other terms in place.
+- **Generalized additive model (GAM).** The base GAM fits a separate thin-plate regression spline for log capital, log total employment, skilled share, and lagged log investment, with a fixed effect for each year. Restricted maximum likelihood (REML) controls the smoothness of the curves. I tested two additions separately and together. A smooth of prior-year log value added captures persistence, while a tensor-product interaction, `ti(log_capital, skilled_share)`, allows the capital curve to vary with skilled share. The interaction keeps both main effects in the model.
+- **Regression tree.** The tree uses the same four inputs and year as the base GAM. By splitting those inputs, it can apply different prediction rules to different groups of firms. Each terminal leaf contains at least 15 observations.
+- **Random forest with history.** The forest averages predictions from 500 trees. Each tree trains on a bootstrap sample of observations drawn within the training fold and considers a random subset of predictors at each split. The forest and the GAM with history use the same predictors, allowing a comparison between smooth and tree-based models given the same information.
 
-I reserved 80 complete firms for evaluation and assigned 321 development firms to five folds, with every year for a firm in the same fold. The two sets contain 417 and 1,527 observations, respectively. The folds compare fixed linear specifications and tune GAM basis size (4, 6, or 8), tree maximum depth (2–6), and the number of candidate variables per forest split (2, 4, or 6). Both margins of the interaction use basis size four. I choose settings using pooled out-of-fold RMSE, refit on all development firms, and then score the common test firms. The transformations act within each record or use its own firm’s earlier record. No scaling parameters or other preprocessing estimates are learned from the test firms. The GAM variants may select different basis sizes under the same tuning protocol.
+I held out 80 firms (417 observations) for testing and assigned the remaining 321 firms (1,527 observations) to five development folds. All observations from a firm stayed together. I compared the fixed linear models on these folds and tested basis sizes of 4, 6, and 8 for the GAM, maximum depths of 2 through 6 for the tree, and 2, 4, or 6 candidate predictors per split for the forest. The two margins of the interaction each used a basis size of 4.
+
+I chose tuning settings by pooling the validation errors across folds and calculating RMSE. Then I refit each model on all development firms and evaluated it on the same test set. Preprocessing used values from each record or the same firm's earlier record and did not estimate any parameters from the test data.
 
 \clearpage
 
@@ -104,13 +138,13 @@ knitr::kable(data.frame(Model = short, Setting = settings, `CV RMSE` = scores$cv
                         check.names = FALSE), digits = 4, booktabs = TRUE)
 ```
 
-The history term changed test RMSE from `r sprintf("%.3f", scores$rmse[1])` to `r sprintf("%.3f", scores$rmse[3])` in Cobb–Douglas and from `r sprintf("%.3f", scores$rmse[4])` to `r sprintf("%.3f", scores$rmse[6])` in the additive GAM. Split CD slightly increased test RMSE and MAE relative to CD. The interaction did not reduce CV RMSE with or without history, and both interaction variants had slightly higher test RMSE and MAE than their additive counterparts. This tests one specific capital-by-skill interaction.
+Adding prior-year value added reduced test RMSE from `r sprintf("%.3f", scores$rmse[1])` to `r sprintf("%.3f", scores$rmse[3])` for Cobb–Douglas and from `r sprintf("%.3f", scores$rmse[4])` to `r sprintf("%.3f", scores$rmse[6])` for the GAM. Separating skilled and unskilled employment slightly increased both test errors compared with the baseline. The capital-by-skilled-share interaction also increased CV RMSE, test RMSE, and test MAE, whether or not the model included prior-year value added.
 
-The lowest development CV RMSE came from **`r short[winner]`** (`r sprintf("%.3f", scores$cv_rmse[winner])`). The lowest held-out RMSE came from **`r short[test_winner]`** (`r sprintf("%.3f", scores$rmse[test_winner])`). I use the development ranking for model choice. For a firm with usable history, the preferred model lowered held-out RMSE by `r sprintf("%.1f%%", reduction(scores$rmse[1], scores$rmse[winner]))` relative to plain CD. CD + history achieved the lowest test RMSE by about 0.0014 log points, while GAM + history had the lowest test MAE. The difference is small enough that CD + history is a practical choice when interpretability matters. Without past value added, the original additive GAM led in both development CV and held-out accuracy. In this sample, access to history mattered more than the choice between the linear and smooth fits that both used it.
+The development folds favored **`r short[winner]`** (RMSE `r sprintf("%.3f", scores$cv_rmse[winner])`), which reduced test RMSE by `r sprintf("%.1f%%", reduction(scores$rmse[1], scores$rmse[winner]))` relative to the baseline. On the held-out firms, the GAM with history had the lowest MAE, while **`r short[test_winner]`** had a slightly lower RMSE. Given that small difference, the linear model with history is a practical choice when the coefficients need to be easy to explain. If prior-year value added is unavailable, the original additive GAM performed best in both cross-validation and on the test set. The largest gains in this comparison came from access to the earlier outcome.
 
 ```{r}
 #| label: fig-errors
-#| fig-cap: "Held-out residuals for CD and the development-selected model. Positive errors are underpredictions. The distributions describe the pooled errors of tested firms."
+#| fig-cap: "Held-out residuals for CD and the development-selected model. Positive errors are underpredictions. The boxplots pool observations across the test firms."
 #| fig-width: 6.5
 #| fig-height: 2.35
 errors <- lapply(models[c(1, winner)], function(m) test_predictions$error[test_predictions$model == m])
@@ -120,23 +154,23 @@ boxplot(errors, names = short[c(1, winner)], horizontal = TRUE, las = 1,
 abline(v = 0, lty = 2, col = "gray40")
 ```
 
-**What changed after feedback.** I added prior value added and tested a capital-by-skilled-share interaction. This is prediction for new firms with observed inputs and, where required, last year's outcome. No response from the prediction year or any later year is used as an input. Forecasting future calendar years across the economy would require a chronological split and predictors known at the forecast date. I added the forest as a distinct comparison to the single tree and GAM.
+**Changes after the presentation.** In response to feedback, I added prior-year value added and tested whether the capital relationship varies with skilled share. The previous year's outcome can be used if it is known when making the prediction. The task is to predict for firms held out from fitting in calendar years represented in training. Forecasting future calendar years would require a chronological split and predictors available at the forecast date. I also added a random forest to compare an ensemble with the single tree and GAM.
 
-**Limitations.** The same test firms were evaluated in the presentation, so this revision is a follow-up on a previously inspected holdout. The results are specific to one sectoral subsample and the eligible years. RMSE gives more weight to large misses, while MAE weights errors linearly. The overall errors and pooled boxplots do not establish that conditional variance is constant. Capital and prior investment are strongly associated, which limits how confidently we can interpret their separate effects. All predictions are for log value added.
+**Limitations.** I reused the test firms from the presentation, so the revised results are a follow-up on a previously inspected holdout. They apply to the sector and years represented in the eligible sample. The boxplots show how the pooled test errors differ across models. They leave open whether error variance still changes across the fitted range. Capital and prior investment are strongly correlated, which makes their separate contributions difficult to interpret. Both RMSE and MAE are in log value-added units.
 
 # Personal study explanation
 
 \small
 
-**Jonathan Ma — The matrix form and geometry of ridge and lasso**
+**The matrix form and geometry of ridge and lasso**
 
-I chose this topic because both ridge and lasso shrink regression coefficients, yet lasso can set a coefficient exactly to zero. The difference made more sense to me when I wrote down what each penalty does to the OLS equations and then drew the problem in coefficient space. Assume the response is centered and the predictors are centered and scaled, so the intercept stays outside the penalty.
+I wanted to understand why two methods that shrink coefficients can give such different results. Lasso can make an entire coefficient disappear, while ridge usually leaves a smaller coefficient in its place. Writing the normal equations and sketching the constraints helped me see where that difference comes from. For the derivation, I center the response and center and scale the predictors so I can work with the slopes alone.
 
 OLS minimizes $\tfrac12\|y-X\beta\|_2^2$. Its normal equations are $X^\top X\hat\beta=X^\top y$. Ridge adds the penalty $\tfrac{\lambda}{2}\|\beta\|_2^2$, whose derivative is $\lambda\beta$. The resulting equations are
 $$
 (X^\top X+\lambda I)\hat\beta_{\mathrm{ridge}}=X^\top y.
 $$
-Adding $\lambda$ to the diagonal raises every eigenvalue of $X^\top X$ by the same amount. This helps most in directions where the data provide little information, such as the difference between two nearly identical predictors.
+Adding $\lambda$ to the diagonal raises every eigenvalue of $X^\top X$ by the same amount. This stabilizes the fit in directions where the data provide little information, such as the difference between two nearly identical predictors.
 
 Lasso adds $\lambda\|\beta\|_1=\lambda\sum_j|\beta_j|$. The absolute value has a corner at zero, so its optimality condition uses a subgradient $z$:
 $$
@@ -147,14 +181,12 @@ z_j\in\begin{cases}
 [-1,1], & \hat\beta_j=0.
 \end{cases}
 $$
-The interval is what lets a coefficient stay at zero. If the corresponding predictor's inner product with the residual is between $-\lambda$ and $\lambda$, the condition can hold with that coefficient at zero.
+The interval allows a coefficient to stay at zero whenever the inner product of its predictor with the residual lies between $-\lambda$ and $\lambda$, provided the remaining optimality conditions also hold.
 
-In two dimensions, the least-squares loss has elliptical contours centered on the OLS estimate when $X$ has full column rank. Think of expanding those ellipses until one first touches the coefficients allowed by a constraint. Ridge constrains $\beta_1^2+\beta_2^2$ and gives a disk with a smooth boundary. Lasso constrains $|\beta_1|+|\beta_2|$ and gives a diamond. If first contact is at a corner of the diamond, one coefficient is exactly zero.
+With two predictors and full column rank, the least-squares loss traces ellipses around the OLS estimate. To find a constrained solution, imagine expanding the ellipses until one touches the feasible region. For ridge, the constraint bounds $\beta_1^2+\beta_2^2$, so the region is a disk. For lasso, it bounds $|\beta_1|+|\beta_2|$, giving a diamond. When first contact occurs at one of the diamond's corners, one coefficient is exactly zero.
 
-For a simple example, take $X^\top X=I$, an OLS estimate of $(3,1)$, and $\lambda=1$ in both objectives above. Ridge divides both coordinates by $1+\lambda$, giving $(1.5,0.5)$. Lasso subtracts $\lambda$ from each coefficient's magnitude until it reaches zero, giving $(2,0)$. Seeing the second coefficient reach zero helped connect the corner in the picture to the absolute-value penalty in the equations. I would like to see how the lasso solution changes when two predictors are nearly duplicates and the loss contours become narrow and tilted.
-
-**Sources.** Hoerl and Kennard (1970), [*Ridge Regression: Biased Estimation for Nonorthogonal Problems*](https://doi.org/10.1080/00401706.1970.10488634). Tibshirani (1996), [*Regression Shrinkage and Selection via the Lasso*](https://doi.org/10.1111/j.2517-6161.1996.tb02080.x).
+Suppose $X^\top X=I$, the OLS estimate is $(3,1)$, and $\lambda=1$ for both penalties. Ridge divides each coefficient by $1+\lambda$, giving $(1.5,0.5)$. Lasso subtracts $\lambda$ from each magnitude, stopping at zero, so the result is $(2,0)$. That zero is the same outcome I get when the ellipse meets the corner of the diamond. I would like to try the example again with nearly identical predictors and see how the solution changes as the loss contours become narrower and more tilted.
 
 **AI use disclosure.** AI assisted with debugging and documentation help, and beatufying plots.
 
-**Reproduce the report.** From the repository root, install the R packages in `requirements_r.txt`, then run `Rscript code/pipeline/prepare.R`, `Rscript code/pipeline/partition.R`, `Rscript code/pipeline/analyze.R`, and `quarto render report.qmd` from the submission folder (or `quarto render docs/paper/report.qmd` from the full repository). The preparation script extracts the dataset from the pinned source archive in `data/raw/` and verifies its checksum.
+**Reproduce the report.** Open `report.qmd` in RStudio and select **Render**, or run `quarto render report.qmd` from the submission folder. The bundled CSVs allow the report to render offline. See the submission README for instructions to regenerate the analysis from the pinned source data.

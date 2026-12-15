@@ -1,0 +1,10 @@
+"model","setting","cv_rmse","cv_mae"
+"GAM + prior value added","4",0.251276951803215,0.152574056911319
+"GAM + history + interaction","4",0.252279535225991,0.153431571953046
+"CD + prior value added","Linear history term",0.254185633088163,0.151501571245573
+"Random forest + history","4",0.286352018774214,0.176315104137817
+"Additive GAM","6",0.691199073855433,0.523280986107427
+"GAM + interaction","6",0.693259084527684,0.522096510168631
+"Regression tree","5",0.746683993166166,0.569016528337313
+"Cobb-Douglas OLS","Total employment",0.748044452716577,0.55998912697435
+"Split-labor Cobb-Douglas","Skilled and unskilled labor",0.764199121709646,0.583580089714546
